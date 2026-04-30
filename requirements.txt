@@ -1,0 +1,5 @@
+openai
+tinydb
+python-dotenv
+rich
+colorama

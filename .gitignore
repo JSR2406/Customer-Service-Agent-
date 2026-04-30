@@ -1,0 +1,14 @@
+.env
+.env.local
+.env.production
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+.next/
+.vercel/
+backend.zip
+key.json
+base64.txt
+inventory_db.json
+store.json
