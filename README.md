@@ -7,16 +7,20 @@
 
 **SunStore AI** is a premium, hyper-modern customer service agent designed for high-end sunglasses retailers. Powered by advanced AI logic and a sleek React interface, it handles everything from product discovery to complex transactions through a natural chat interface.
 
+### 🌐 Live Deployment
+- **Frontend (Store Interface)**: [https://frontend-damz5w57t-invicis-projects.vercel.app](https://frontend-damz5w57t-invicis-projects.vercel.app)
+- **Backend (API Service)**: [https://backend-fyxdue19q-invicis-projects.vercel.app](https://backend-fyxdue19q-invicis-projects.vercel.app)
+
 ![SunStore Mockup](docs/sunstore_mockup.png)
 
-## ✨ Features
+## ✨ Key Features
 
-- **🗣️ Conversational AI**: A friendly agent named "Sunny" that remembers customer preferences and handles inquiries with empathy.
-- **💻 Code-as-Action**: The agent generates and executes Python code against a TinyDB/Supabase backend to perform real-time inventory checks and transactions.
-- **📦 Live Catalog**: A dynamic sidebar showing real-time product availability, styles, and pricing.
-- **💳 Transaction Management**: Support for purchases, returns, and history tracking directly within the chat.
-- **🚀 Hybrid Backend**: Seamlessly transitions from local development (TinyDB) to production-scale infrastructure (Supabase/PostgreSQL).
-- **🎨 Premium UI**: Hyper-modern interface built with Framer Motion, Glassmorphism, and Tailwind CSS 4.
+- **🗣️ Conversational AI (Sunny)**: A friendly, empathetic agent that remembers your name and preferences.
+- **🤖 Decision Engine**: Advanced intent classification for purchase, search, returns, and recommendations.
+- **💻 Code-as-Action**: The agent dynamically generates and executes Python code for real-time inventory and transaction management.
+- **📦 Live Product Catalog**: Real-time sync with Supabase for the latest stock levels and pricing.
+- **💳 Full Transaction Flow**: Handles the entire lifecycle from "browsing" to "buying" and "returning".
+- **🧠 Persistent Memory**: Remembers context across the session to provide personalized assistance.
 
 ## 🛠️ Tech Stack
 
@@ -29,11 +33,22 @@
 
 ### Backend
 - **Framework**: FastAPI (Python)
-- **AI Models**: Google Gemini 2.0 Flash / GPT-4o (via OpenRouter)
-- **Database**: Supabase (Postgres) & TinyDB (Local)
-- **Authentication**: Supabase Auth
+- **AI Engine**: Google Gemini 2.0 Flash / GPT-4o (via OpenRouter)
+- **Database**: Supabase (PostgreSQL) & TinyDB (Local Development)
+- **Execution**: Secure Python Sandbox for Action Execution
 
 ## 🏗️ Architecture
+
+### Intelligence Layer
+- **Intent Classifier**: Uses regex and LLM pattern matching to route requests (Search, Purchase, History, etc.).
+- **Entity Extractor**: Automatically pulls quantities, item names, and customer preferences from natural language.
+- **Decision Engine**: Validates business logic (stock availability, budget constraints) before any mutation.
+
+### Data Layer
+- **Hybrid Storage**: Uses TinyDB for ultra-fast local state and Supabase for persistent production data.
+- **Schema**:
+    - `inventory`: Product details, stock levels, and pricing.
+    - `transactions`: Complete ledger of all customer interactions and purchases.
 
 ```mermaid
 graph TD
@@ -51,31 +66,33 @@ graph TD
 - Python 3.9+
 - Node.js 20+
 - OpenRouter API Key
-- Supabase Project (URL & Service Role Key)
+- Supabase Credentials
 
-### 1. Clone the Repository
+### 1. Installation
 ```bash
 git clone https://github.com/JSR2406/Customer-Service-Agent-.git
 cd Customer-Service-Agent-
 ```
 
-### 2. Backend Setup
-```bash
-cd backend
-python -m venv .venv
-source .venv/bin/activate  # On Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-cp .env.example .env  # Add your keys
-uvicorn app.main:app --reload --port 8001
+### 2. Environment Configuration
+Create a `.env` file in the `backend` and `frontend` directories:
+
+**Backend:**
+```env
+OPENROUTER_API_KEY=your_key
+SUPABASE_URL=your_url
+SUPABASE_KEY=your_service_key
 ```
 
-### 3. Frontend Setup
+### 3. Local Development
 ```bash
-cd frontend
-npm install
-cp .env.example .env.local  # Add your keys
-npm run dev -- --port 3002
+# Backend
+cd backend && uvicorn app.main:app --reload --port 8001
+
+# Frontend
+cd frontend && npm run dev -- --port 3002
 ```
+
 
 ## 📝 Usage
 
