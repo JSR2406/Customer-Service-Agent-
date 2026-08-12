@@ -8,3 +8,9 @@ pydantic
 pydantic-settings
 python-multipart
 jinja2
+httpx
+
+# Test dependencies
+pytest
+pytest-asyncio
+pytest-mock
