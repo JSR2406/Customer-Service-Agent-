@@ -6,21 +6,24 @@ from unittest.mock import Mock, patch, MagicMock
 # Add backend to path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-# Unset Supabase env vars to force TinyDB fallback
+# Unset Supabase env vars BEFORE importing anything that uses them
 os.environ.pop("SUPABASE_URL", None)
 os.environ.pop("SUPABASE_KEY", None)
 
-# Import inventory_service after unsetting env vars
-from app.services.inventory_service import (
-    get_inventory_summary,
-    find_item_by_name,
-    seed_inventory,
-    update_stock,
-    record_transaction,
-    get_transaction_history,
-    inventory_tbl,
-    transactions_tbl
-)
+# Also need to prevent config from loading .env with Supabase credentials
+# We'll mock the get_supabase_client to return None
+
+with patch('app.services.inventory_service.get_supabase_client', return_value=None):
+    from app.services.inventory_service import (
+        get_inventory_summary,
+        find_item_by_name,
+        seed_inventory,
+        update_stock,
+        record_transaction,
+        get_transaction_history,
+        inventory_tbl,
+        transactions_tbl
+    )
 
 class TestInventoryService:
     """Test inventory service functions."""

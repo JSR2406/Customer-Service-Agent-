@@ -71,7 +71,7 @@ def get_inventory() -> List[Dict[str, Any]]:
                 items.append(item)
             
             # Sync to TinyDB for local caching
-            if inventory_tbl:
+            if inventory_tbl is not None:
                 inventory_tbl.truncate()
                 inventory_tbl.insert_multiple(items)
             
@@ -80,7 +80,7 @@ def get_inventory() -> List[Dict[str, Any]]:
             logging.error(f"Supabase get_inventory error: {e}")
     
     # Fallback to TinyDB
-    if inventory_tbl:
+    if inventory_tbl is not None:
         return inventory_tbl.all()
     return []
 
@@ -119,7 +119,7 @@ def record_transaction(item_name: str, quantity: int, total_price: float, custom
             logging.error(f"Supabase record_transaction error: {e}")
     
     # Fallback to TinyDB
-    if transactions_tbl:
+    if transactions_tbl is not None:
         transactions_tbl.insert(transaction)
     return transaction
 
@@ -134,7 +134,7 @@ def get_transaction_history(limit: int = 50) -> List[Dict[str, Any]]:
             logging.error(f"Supabase get_transaction_history error: {e}")
     
     # Fallback to TinyDB
-    if transactions_tbl:
+    if transactions_tbl is not None:
         return transactions_tbl.all()[-limit:]
     return []
 
@@ -159,7 +159,7 @@ def update_stock(item_name: str, quantity_change: int) -> bool:
                 db.table("inventory").update(update_data).eq("id", item_data.get('id')).execute()
                 
                 # Sync to TinyDB
-                if inventory_tbl:
+                if inventory_tbl is not None:
                     Item = Query()
                     inventory_tbl.update({'stock': new_stock}, Item.name == item_name)
                 
@@ -168,7 +168,7 @@ def update_stock(item_name: str, quantity_change: int) -> bool:
             logging.error(f"Supabase update_stock error: {e}")
     
     # Fallback to TinyDB
-    if inventory_tbl:
+    if inventory_tbl is not None:
         Item = Query()
         item = inventory_tbl.get(Item.name == item_name)
         if item:
