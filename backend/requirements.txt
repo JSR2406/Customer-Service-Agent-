@@ -4,7 +4,7 @@ python-dotenv
 openai
 supabase
 tinydb
-pydantic
+pydantic[email]
 pydantic-settings
 python-multipart
 jinja2

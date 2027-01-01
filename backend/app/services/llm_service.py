@@ -1,6 +1,7 @@
 import httpx
-import json
+
 from app.core.config import settings
+
 
 async def call_llm(messages: list, stream: bool = False):
     url = "https://openrouter.ai/api/v1/chat/completions"

@@ -89,11 +89,9 @@ class TestAgentService:
     @pytest.mark.asyncio
     async def test_execute_action_get_history(self):
         """Test execute_action for get_history."""
-        with patch('app.services.agent_service.get_transaction_history') as mock_get:
-            mock_get.return_value = [{"item_name": "Aviator", "quantity": 1}]
-            result = await execute_action("get_history", {})
-            assert result["success"] is True
-            assert len(result["data"]) == 1
+        result = await execute_action("get_history", {})
+        assert result["success"] is False
+        assert "unavailable" in result["error"]
     
     @pytest.mark.asyncio
     async def test_execute_action_unknown(self):

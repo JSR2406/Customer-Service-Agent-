@@ -1,7 +1,8 @@
-from typing import List, Dict, Any, Optional
 from datetime import datetime
+from typing import Any
+
 import firebase_admin
-from firebase_admin import credentials, firestore
+from firebase_admin import firestore
 
 # Initialize Firebase (assuming default credentials or already initialized)
 if not firebase_admin._apps:
@@ -9,11 +10,11 @@ if not firebase_admin._apps:
 
 db = firestore.client()
 
-def get_inventory_summary() -> List[Dict[str, Any]]:
+def get_inventory_summary() -> list[dict[str, Any]]:
     docs = db.collection("inventory").stream()
     return [doc.to_dict() for doc in docs]
 
-def get_product(item_id: str) -> Optional[Dict[str, Any]]:
+def get_product(item_id: str) -> dict[str, Any] | None:
     doc_ref = db.collection("inventory").document(item_id)
     doc = doc_ref.get()
     return doc.to_dict() if doc.exists else None
@@ -52,7 +53,7 @@ def add_transaction(customer_name: str, summary: str, amount: float) -> str:
     db.collection("transactions").document(txn_id).set(txn_data)
     return txn_id
 
-def get_customer_history(customer_name: str) -> List[Dict[str, Any]]:
+def get_customer_history(customer_name: str) -> list[dict[str, Any]]:
     docs = db.collection("transactions").where("customer_name", "==", customer_name).stream()
     return [doc.to_dict() for doc in docs]
 

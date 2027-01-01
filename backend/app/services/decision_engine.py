@@ -1,5 +1,4 @@
 import re
-from typing import Optional, List, Dict, Any
 
 INTENT_PATTERNS = {
     "purchase":   [r"\b(buy|purchase|order|get|want)\b"],
@@ -23,7 +22,7 @@ class DecisionEngine:
             all_scores[intent] = score
             
         max_score = max(all_scores.values()) if all_scores else 0
-        primary_intent = max(all_scores, key=all_scores.get) if max_score > 0 else "unknown"
+        primary_intent = max(all_scores, key=lambda name: all_scores[name]) if max_score > 0 else "unknown"
         confidence = min(max_score / 2.0, 1.0)
         
         requires_mutation = primary_intent in ["purchase", "return", "restock"]
@@ -50,7 +49,7 @@ class DecisionEngine:
           "missing_fields": missing_fields
         }
 
-    def extract_quantity(self, text: str) -> Optional[int]:
+    def extract_quantity(self, text: str) -> int | None:
         pattern = r"(?i)(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:pairs|sunglasses|item|items|glasses)?"
         match = re.search(pattern, text)
         if match:
