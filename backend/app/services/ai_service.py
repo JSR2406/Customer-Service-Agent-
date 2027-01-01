@@ -1,15 +1,11 @@
 import os
-import json
-import re
-import io
-import sys
-import traceback
-from datetime import datetime
-from typing import Dict, Any, Optional
+from typing import Any
+
 from openai import OpenAI
-from app.services.inventory import build_schema_block, db as firestore_db
+
 from app.services.decision_engine import DecisionEngine
 from app.services.memory import ConversationMemory
+
 
 class AIService:
     def __init__(self):
@@ -26,8 +22,7 @@ a premium sunglasses retailer. You have a warm, professional personality.
 
 Your capabilities:
 - Answer questions about products (styles, prices, stock availability)
-- Process purchases and returns (via Python code execution)
-- Check customer transaction history and account balance
+- Explain that purchases, returns and account history require an approved checkout/support channel
 - Recommend products based on budget, style preferences, or occasion
 - Remember customer name and preferences across the conversation
 - Handle complaints with empathy and escalation awareness
@@ -38,38 +33,6 @@ Personality rules:
 - If you cannot fulfill a request, ALWAYS offer an alternative
 - Never say "I cannot help with that" without suggesting what you CAN do
 - If customer seems frustrated (3+ complaints), offer to escalate to a human agent
-"""
-
-        self.code_prompt = """
-You are a senior data assistant. PLAN BY WRITING PYTHON CODE USING GOOGLE CLOUD FIRESTORE.
-
-Database Schema Info:
-{schema_block}
-
-Conversation Context:
-{conversation_context}
-
-Customer Profile:
-- Name: {customer_name}
-- Known preferences: {preferences}
-
-Execution Environment (already available):
-  db (firestore client), 
-  user_request (str), json, re, datetime
-
-PLANNING RULES:
-- Use `db.collection('inventory')` and `db.collection('transactions')`.
-- To fetch all items: `docs = db.collection('inventory').get()`.
-- To update stock: `db.collection('inventory').document(doc_id).update({{'quantity_in_stock': new_val}})`
-- To add transaction: `db.collection('transactions').add({{...}})`
-- Derive ALL values from user_request and context.
-
-REQUIRED VARIABLES:
-  answer_text (str): Customer-facing reply.
-  STATUS (str): success / no_match / insufficient_stock / etc.
-
-Always print: LOG: ACTION=mutate STATUS={{STATUS}}
-OUTPUT: ONLY return Python code between <execute_python> tags.
 """
 
     async def route_request(self, user_input: str, memory: ConversationMemory) -> str:
@@ -93,14 +56,9 @@ OUTPUT: ONLY return Python code between <execute_python> tags.
             return reply
 
         if intent["primary_intent"] in ["search", "purchase", "return", "restock", "balance", "history"]:
-            try:
-                code_content = self.generate_llm_code(user_input, memory)
-                exec_res = self.execute_generated_code(code_content, user_input)
-                reply = exec_res["answer"] or "I'm sorry, I encountered an error processing that."
-            except Exception as e:
-                reply = f"I'm having trouble processing that right now. {e}"
-            memory.add_turn("assistant", str(reply))
-            return str(reply)
+            reply = "This legacy assistant cannot access store records. Please use the current product catalog or contact the store."
+            memory.add_turn("assistant", reply)
+            return reply
 
         reply = self.conversational_reply(user_input, memory)
         memory.add_turn("assistant", reply)
@@ -118,48 +76,8 @@ OUTPUT: ONLY return Python code between <execute_python> tags.
         return resp.choices[0].message.content or ""
 
     def generate_llm_code(self, question: str, memory: ConversationMemory) -> str:
-        formatted = self.code_prompt.format(
-            schema_block=build_schema_block(),
-            conversation_context=memory.get_context_string(),
-            customer_name=memory.customer_name or "Unknown",
-            preferences=json.dumps(memory.preferences),
-            question=question
-        )
-        resp = self.client.chat.completions.create(
-            model=self.model,
-            temperature=0.2,
-            messages=[
-                {"role": "system", "content": "You write safe, well-commented Firestore Python code."},
-                {"role": "user", "content": formatted},
-            ],
-        )
-        return resp.choices[0].message.content or ""
+        raise RuntimeError("Generated code execution is disabled")
 
-    def execute_generated_code(self, content: str, user_request: str) -> Dict[str, Any]:
-        m = re.search(r"<execute_python>(.*?)</execute_python>", content, re.DOTALL | re.IGNORECASE)
-        code = m.group(1).strip() if m else content.strip()
-        
-        # Cleanup markdown
-        code = re.sub(r"```python|```", "", code).strip()
-
-        SAFE_GLOBALS = {
-            "db": firestore_db,
-            "user_request": user_request,
-            "json": json, "re": re, "datetime": datetime,
-        }
-        SAFE_LOCALS = {}
-        buf, old = io.StringIO(), sys.stdout
-        sys.stdout = buf
-        err = None
-        try:
-            exec(code, SAFE_GLOBALS, SAFE_LOCALS)
-        except Exception:
-            err = traceback.format_exc()
-        finally:
-            sys.stdout = old
-
-        return {
-            "answer": SAFE_LOCALS.get("answer_text"),
-            "status": SAFE_LOCALS.get("STATUS", "unknown"),
-            "error": err
-        }
+    def execute_generated_code(self, content: str, user_request: str) -> dict[str, Any]:
+        # Retained only for callers of the old interface. No generated code runs.
+        return {"answer": "Generated code execution is disabled", "status": "blocked", "error": None}

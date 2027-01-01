@@ -7,8 +7,8 @@ from unittest.mock import Mock, patch, MagicMock
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 # Unset Supabase env vars BEFORE importing anything that uses them
-os.environ.pop("SUPABASE_URL", None)
-os.environ.pop("SUPABASE_KEY", None)
+os.environ["SUPABASE_URL"] = ""
+os.environ["SUPABASE_KEY"] = ""
 
 # Also need to prevent config from loading .env with Supabase credentials
 # We'll mock the get_supabase_client to return None

@@ -1,10 +1,14 @@
-import os
 import logging
-from typing import List, Dict, Any, Optional
+import os
 from datetime import datetime
+from typing import Any
+
+logger = logging.getLogger(__name__)
 
 # Vercel uses a read-only filesystem except for /tmp
-if os.environ.get("VERCEL") == "1":
+if os.environ.get("SUNSTORE_TEST_DB_PATH"):
+    DB_PATH = os.environ["SUNSTORE_TEST_DB_PATH"]
+elif os.environ.get("VERCEL") == "1":
     DB_PATH = "/tmp/inventory_db.json"
     # Copy from the original file if it doesn't exist in /tmp
     if not os.path.exists(DB_PATH) and os.path.exists("inventory_db.json"):
@@ -14,13 +18,17 @@ else:
     DB_PATH = "inventory_db.json"
 
 # Initialize TinyDB for local development
+from tinydb.table import Table
+
+inventory_tbl: Table | None = None
+transactions_tbl: Table | None = None
 try:
-    from tinydb import TinyDB, Query
+    from tinydb import Query, TinyDB
     db_local = TinyDB(DB_PATH)
     inventory_tbl = db_local.table("inventory")
     transactions_tbl = db_local.table("transactions")
-except Exception as e:
-    logging.warning(f"TinyDB initialization failed: {e}")
+except Exception:
+    logger.exception("TinyDB initialization failed")
     inventory_tbl = None
     transactions_tbl = None
 
@@ -32,8 +40,8 @@ def get_supabase_client():
         try:
             from supabase import create_client
             return create_client(supabase_url, supabase_key)
-        except Exception as e:
-            logging.error(f"Supabase init failed: {e}")
+        except Exception:
+            logger.exception("Supabase init failed")
     return None
 
 def seed_inventory() -> str:
@@ -57,7 +65,7 @@ def seed_inventory() -> str:
         return "Inventory seeded."
     return "Inventory already exists."
 
-def get_inventory() -> List[Dict[str, Any]]:
+def get_inventory() -> list[dict[str, Any]]:
     """Get inventory from Supabase (primary) or TinyDB (fallback)."""
     db = get_supabase_client()
     if db:
@@ -76,15 +84,15 @@ def get_inventory() -> List[Dict[str, Any]]:
                 inventory_tbl.insert_multiple(items)
             
             return items
-        except Exception as e:
-            logging.error(f"Supabase get_inventory error: {e}")
+        except Exception:
+            logger.exception("Supabase get_inventory error")
     
     # Fallback to TinyDB
     if inventory_tbl is not None:
-        return inventory_tbl.all()
+        return [dict(item) for item in inventory_tbl.all()]
     return []
 
-def get_inventory_summary() -> List[Dict[str, Any]]:
+def get_inventory_summary() -> list[dict[str, Any]]:
     """Get simplified inventory summary for display."""
     items = get_inventory()
     return [
@@ -100,7 +108,7 @@ def get_inventory_summary() -> List[Dict[str, Any]]:
         for item in items
     ]
 
-def record_transaction(item_name: str, quantity: int, total_price: float, customer_name: str = "Guest") -> Dict[str, Any]:
+def record_transaction(item_name: str, quantity: int, total_price: float, customer_name: str = "Guest") -> dict[str, Any]:
     """Record a transaction in Supabase (primary) or TinyDB (fallback)."""
     transaction = {
         "item_name": item_name,
@@ -115,27 +123,27 @@ def record_transaction(item_name: str, quantity: int, total_price: float, custom
         try:
             db.table("transactions").insert(transaction).execute()
             return transaction
-        except Exception as e:
-            logging.error(f"Supabase record_transaction error: {e}")
+        except Exception:
+            logger.exception("Supabase record_transaction error")
     
     # Fallback to TinyDB
     if transactions_tbl is not None:
         transactions_tbl.insert(transaction)
     return transaction
 
-def get_transaction_history(limit: int = 50) -> List[Dict[str, Any]]:
+def get_transaction_history(limit: int = 50) -> list[dict[str, Any]]:
     """Get transaction history from Supabase (primary) or TinyDB (fallback)."""
     db = get_supabase_client()
     if db:
         try:
             response = db.table("transactions").select("*").order("timestamp", desc=True).limit(limit).execute()
             return response.data
-        except Exception as e:
-            logging.error(f"Supabase get_transaction_history error: {e}")
+        except Exception:
+            logger.exception("Supabase get_transaction_history error")
     
     # Fallback to TinyDB
     if transactions_tbl is not None:
-        return transactions_tbl.all()[-limit:]
+        return [dict(item) for item in transactions_tbl.all()[-limit:]]
     return []
 
 def update_stock(item_name: str, quantity_change: int) -> bool:
@@ -164,8 +172,8 @@ def update_stock(item_name: str, quantity_change: int) -> bool:
                     inventory_tbl.update({'stock': new_stock}, Item.name == item_name)
                 
                 return True
-        except Exception as e:
-            logging.error(f"Supabase update_stock error: {e}")
+        except Exception:
+            logger.exception("Supabase update_stock error")
     
     # Fallback to TinyDB
     if inventory_tbl is not None:
@@ -177,7 +185,7 @@ def update_stock(item_name: str, quantity_change: int) -> bool:
             return True
     return False
 
-def find_item_by_name(name_query: str) -> Optional[Dict[str, Any]]:
+def find_item_by_name(name_query: str) -> dict[str, Any] | None:
     """Find an item by name with fuzzy matching."""
     items = get_inventory()
     name_lower = name_query.lower().strip()

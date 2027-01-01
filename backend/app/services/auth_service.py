@@ -1,10 +1,9 @@
-import os
 import hashlib
 import secrets
 import time
-from typing import Optional, Dict, Any
-from dataclasses import dataclass, asdict
-import json
+from dataclasses import dataclass
+from typing import Any
+
 
 @dataclass
 class User:
@@ -13,13 +12,13 @@ class User:
     email: str
     is_demo: bool
     created_at: float
-    password_hash: Optional[str] = None
+    password_hash: str | None = None
 
 class AuthService:
     def __init__(self):
-        self.users: Dict[str, User] = {}
-        self.sessions: Dict[str, Dict[str, Any]] = {}
-        self.demo_users: Dict[str, User] = {}
+        self.users: dict[str, User] = {}
+        self.sessions: dict[str, dict[str, Any]] = {}
+        self.demo_users: dict[str, User] = {}
         
     def hash_password(self, password: str) -> str:
         salt = secrets.token_hex(16)
@@ -31,11 +30,11 @@ class AuthService:
             salt, pwd_hash = password_hash.split(":")
             new_hash = hashlib.pbkdf2_hmac('sha256', password.encode(), salt.encode(), 100000)
             return new_hash.hex() == pwd_hash
-        except:
+        except (ValueError, TypeError):
             return False
     
     def create_user(self, name: str, email: str, password: str, is_demo: bool = False) -> User:
-        user_id = f"demo-{int(time.time() * 1000)}" if is_demo else secrets.token_urlsafe(16)
+        user_id = secrets.token_urlsafe(16)
         user = User(
             id=user_id,
             name=name,
@@ -50,7 +49,7 @@ class AuthService:
             self.users[email.lower()] = user
         return user
     
-    def get_user_by_email(self, email: str) -> Optional[User]:
+    def get_user_by_email(self, email: str) -> User | None:
         email = email.lower()
         if email in self.users:
             return self.users[email]
@@ -59,7 +58,7 @@ class AuthService:
                 return user
         return None
     
-    def get_user_by_id(self, user_id: str) -> Optional[User]:
+    def get_user_by_id(self, user_id: str) -> User | None:
         for user in self.users.values():
             if user.id == user_id:
                 return user
@@ -68,7 +67,7 @@ class AuthService:
                 return user
         return None
     
-    def authenticate(self, email: str, password: str) -> Optional[User]:
+    def authenticate(self, email: str, password: str) -> User | None:
         user = self.get_user_by_email(email)
         if user and user.password_hash and self.verify_password(password, user.password_hash):
             return user
@@ -83,7 +82,7 @@ class AuthService:
         }
         return session_id
     
-    def get_session(self, session_id: str) -> Optional[Dict[str, Any]]:
+    def get_session(self, session_id: str) -> dict[str, Any] | None:
         session = self.sessions.get(session_id)
         if session and session["expires_at"] > time.time():
             return session
@@ -91,7 +90,7 @@ class AuthService:
             del self.sessions[session_id]
         return None
     
-    def get_user_from_session(self, session_id: str) -> Optional[User]:
+    def get_user_from_session(self, session_id: str) -> User | None:
         session = self.get_session(session_id)
         if session:
             return self.get_user_by_id(session["user_id"])

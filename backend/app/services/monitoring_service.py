@@ -1,10 +1,10 @@
-import time
-import logging
-import functools
-from typing import Callable, Any, Dict
-from datetime import datetime
-from contextlib import asynccontextmanager
 import asyncio
+import functools
+import logging
+import time
+from collections.abc import Callable
+from contextlib import asynccontextmanager
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -12,7 +12,7 @@ class MonitoringService:
     """Service for monitoring and metrics collection."""
     
     def __init__(self):
-        self.metrics: Dict[str, Any] = {
+        self.metrics: dict[str, Any] = {
             "requests_total": 0,
             "requests_success": 0,
             "requests_error": 0,
@@ -56,7 +56,7 @@ class MonitoringService:
             self.metrics["errors_by_type"][error_type] += 1
             logger.error(f"Error in {endpoint}: {error_type}")
     
-    def get_metrics(self) -> Dict[str, Any]:
+    def get_metrics(self) -> dict[str, Any]:
         """Get current metrics."""
         return self.metrics.copy()
     

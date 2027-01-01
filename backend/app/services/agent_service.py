@@ -1,13 +1,10 @@
 import json
 import logging
 import re
-from typing import Dict, Any, List, Optional
-from datetime import datetime
+from typing import Any
+
+from app.services.inventory_service import get_inventory, get_inventory_summary
 from app.services.llm_service import call_llm
-from app.services.inventory_service import (
-    get_inventory, get_inventory_summary, update_stock, 
-    record_transaction, get_transaction_history, find_item_by_name
-)
 
 logger = logging.getLogger(__name__)
 
@@ -43,8 +40,8 @@ ACTION_PROMPT = """You are an action planner for SunStore. Based on the user's r
 Available actions:
 - get_inventory: Fetch current stock (for PRODUCT_QUERY, PURCHASE)
 - check_stock: Verify specific item availability (for PURCHASE)
-- get_history: Fetch transaction history (for HISTORY)
-- process_purchase: Execute a purchase (for PURCHASE after confirmation)
+- get_history: Inform user authenticated order history is unavailable
+- process_purchase: Explain that checkout is unavailable in this chat; never submit a purchase
 - escalate: Mark for human review (for COMPLAINT)
 
 Context: {context}
@@ -82,7 +79,7 @@ ESCALATION_KEYWORDS = [
     "refund", "return", "angry", "frustrated", "disappointed"
 ]
 
-def parse_json(text: str) -> Dict[str, Any]:
+def parse_json(text: str) -> dict[str, Any]:
     """Safely parse JSON from LLM response."""
     text = text.strip()
     # Remove markdown code fences
@@ -93,8 +90,7 @@ def parse_json(text: str) -> Dict[str, Any]:
             text = text[newline_idx + 1:]
         else:
             text = text[3:]
-    if text.endswith("```"):
-        text = text[:-3]
+    text = text.removesuffix("```")
     return json.loads(text.strip())
 
 def should_escalate(text: str) -> bool:
@@ -105,13 +101,13 @@ def should_escalate(text: str) -> bool:
             return True
     return False
 
-def extract_customer_name(text: str) -> Optional[str]:
+def extract_customer_name(text: str) -> str | None:
     """Extract customer name from text if mentioned."""
     pattern = r"(?i)(?:my name is|i am|i'm|call me)\s+([A-Z][a-z]+)"
     match = re.search(pattern, text)
     return match.group(1) if match else None
 
-async def execute_action(action: str, params: Dict[str, Any]) -> Dict[str, Any]:
+async def execute_action(action: str, params: dict[str, Any]) -> dict[str, Any]:
     """Execute a predefined action safely without eval/exec."""
     try:
         if action == "get_inventory":
@@ -119,7 +115,10 @@ async def execute_action(action: str, params: Dict[str, Any]) -> Dict[str, Any]:
             return {"success": True, "data": items}
         
         elif action == "check_stock":
-            item_name = params.get("item_name", "").lower()
+            item_name = params.get("item_name", "")
+            if not isinstance(item_name, str) or not item_name.strip():
+                return {"success": False, "error": "Item name required"}
+            item_name = item_name.strip().lower()
             items = get_inventory()
             for item in items:
                 if item_name in item.get("name", "").lower():
@@ -136,60 +135,32 @@ async def execute_action(action: str, params: Dict[str, Any]) -> Dict[str, Any]:
             return {"success": False, "error": "Item not found"}
         
         elif action == "get_history":
-            history = get_transaction_history(limit=10)
-            return {"success": True, "data": history}
-        
+            # Transactions lack a verified owner identifier. Never expose the
+            # store-wide history to a chat user, even if the model requests it.
+            return {"success": False, "error": "Order history is unavailable in chat"}
+
         elif action == "process_purchase":
-            item_name = params.get("item_name", "").lower()
-            quantity = params.get("quantity", 1)
-            customer_name = params.get("customer_name", "Guest")
-            
-            matched_item = find_item_by_name(item_name)
-            
-            if not matched_item:
-                return {"success": False, "error": "Item not found"}
-            
-            current_stock = matched_item.get("stock", 0)
-            if current_stock < quantity:
-                return {"success": False, "error": f"Only {current_stock} in stock"}
-            
-            total_price = matched_item.get("price", 0) * quantity
-            success = update_stock(matched_item.get("name"), -quantity)
-            if success:
-                transaction = record_transaction(
-                    matched_item.get("name"), 
-                    quantity, 
-                    total_price, 
-                    customer_name
-                )
-                return {
-                    "success": True, 
-                    "data": {
-                        "item": matched_item.get("name"),
-                        "quantity": quantity,
-                        "total": total_price,
-                        "transaction": transaction
-                    }
-                }
-            return {"success": False, "error": "Failed to update stock"}
-        
+            # No trusted approval/checkout/idempotency contract exists yet.
+            # A model-authored action or customer name cannot authorize a purchase.
+            return {"success": False, "error": "Checkout is unavailable in chat"}
+
         elif action == "escalate":
             return {"success": True, "data": {"escalated": True}}
         
         else:
             return {"success": False, "error": f"Unknown action: {action}"}
     
-    except Exception as e:
-        logger.error(f"Action {action} failed: {e}")
-        return {"success": False, "error": str(e)}
+    except Exception:
+        logger.exception("Action failed")
+        return {"success": False, "error": "Action unavailable"}
 
-async def process_user_message(user_input: str, chat_history: List[Dict[str, str]]) -> tuple[str, str]:
+async def process_user_message(user_input: str, chat_history: list[dict[str, str]]) -> tuple[str, str]:
     """Process user message through intent classification, action execution, and response generation."""
     
     # Check for escalation first
     if should_escalate(user_input):
-        return ("I understand your frustration. Let me connect you with a human agent who can better assist you. "
-                "They'll be with you shortly."), "COMPLAINT"
+        return ("I understand your frustration. Please contact a human agent for assistance. "
+                "I can't submit an escalation from this chat."), "COMPLAINT"
 
     # 1. Intent Classification
     intent_msg = [
@@ -203,8 +174,7 @@ async def process_user_message(user_input: str, chat_history: List[Dict[str, str
 
     # 2. Action Planning
     inventory_count = len(get_inventory())
-    history_count = len(get_transaction_history())
-    context = f"Inventory: {inventory_count} items. Recent history: {history_count} transactions."
+    context = f"Inventory: {inventory_count} items."
     action_msg = [
         {"role": "system", "content": ACTION_PROMPT.format(context=context, user_input=user_input, intent=intent)},
         {"role": "user", "content": user_input}
@@ -217,9 +187,17 @@ async def process_user_message(user_input: str, chat_history: List[Dict[str, str
 
     # 3. Execute Actions
     action_results = []
-    for action_item in actions:
+    for action_item in actions[:10] if isinstance(actions, list) else []:
+        if not isinstance(action_item, dict):
+            continue
         action_name = action_item.get("action")
         params = action_item.get("params", {})
+        if not isinstance(action_name, str) or not isinstance(params, dict):
+            continue
+        if action_name == "process_purchase":
+            return ("I can help you check products, but checkout is unavailable in this chat. No order was placed.", intent)
+        if action_name == "get_history":
+            return ("Order history is unavailable in this chat. No transaction records were accessed.", intent)
         result = await execute_action(action_name, params)
         action_results.append({"action": action_name, "result": result})
 

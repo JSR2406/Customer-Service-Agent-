@@ -1,17 +1,26 @@
-import os
+import json
 import logging
-from datetime import datetime
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Depends, Cookie, Response
+import os
+from datetime import UTC, datetime
+
+from fastapi import (
+    Cookie,
+    Depends,
+    FastAPI,
+    HTTPException,
+    Response,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-import json
-from typing import List, Optional
-from pydantic import BaseModel, Field, EmailStr
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, EmailStr, Field
+
 from app.core.config import settings
 from app.services.agent_service import process_user_message
-from app.services.auth_service import get_auth_service, User, AuthService
-from app.services.monitoring_service import get_monitoring_service, MonitoringService
+from app.services.auth_service import AuthService, User, get_auth_service
+from app.services.monitoring_service import MonitoringService, get_monitoring_service
 
 # Configure logging
 logging.basicConfig(
@@ -35,13 +44,16 @@ app.add_middleware(
 )
 
 # In-memory session storage (use Redis in production)
-session_histories: dict[str, list] = {}
+session_histories: dict[tuple[str, str], list] = {}
 
 security = HTTPBearer(auto_error=False)
+security_dep = Depends(security)
+auth_dep = Depends(get_auth_service)
+monitoring_dep = Depends(get_monitoring_service)
 
 class ChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=2000)
-    session_id: str = Field(..., min_length=1)
+    session_id: str = Field(..., min_length=1, max_length=128)
 
 class ChatResponse(BaseModel):
     reply: str
@@ -88,13 +100,13 @@ async def global_exception_handler(request, exc):
     logger.exception(f"Unhandled error: {exc}")
     return JSONResponse(
         status_code=500,
-        content={"detail": "Internal server error", "error": str(exc)}
+        content={"detail": "Internal server error"}
     )
 
 async def get_current_user(
-    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
-    session_id: Optional[str] = Cookie(None, alias="session_id"),
-    auth_service: AuthService = Depends(get_auth_service)
+    credentials: HTTPAuthorizationCredentials | None = security_dep,
+    session_id: str | None = Cookie(None, alias="session_id"),
+    auth_service: AuthService = auth_dep
 ) -> User:
     """Get current user from bearer token or cookie."""
     token = credentials.credentials if credentials else session_id
@@ -107,15 +119,21 @@ async def get_current_user(
     return user
 
 async def get_optional_user(
-    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
-    session_id: Optional[str] = Cookie(None, alias="session_id"),
-    auth_service: AuthService = Depends(get_auth_service)
-) -> Optional[User]:
+    credentials: HTTPAuthorizationCredentials | None = security_dep,
+    session_id: str | None = Cookie(None, alias="session_id"),
+    auth_service: AuthService = auth_dep
+) -> User | None:
     """Get current user if authenticated, otherwise None."""
     token = credentials.credentials if credentials else session_id
     if not token:
         return None
-    return auth_service.get_user_from_session(token)
+    user = auth_service.get_user_from_session(token)
+    if not user:
+        raise HTTPException(status_code=401, detail="Invalid or expired session")
+    return user
+
+current_user_dep = Depends(get_current_user)
+optional_user_dep = Depends(get_optional_user)
 
 @app.get("/", response_model=HealthResponse)
 async def root():
@@ -128,20 +146,20 @@ async def root():
 
 @app.get("/health")
 async def health_check():
-    return {"status": "healthy", "timestamp": datetime.utcnow().isoformat()}
+    return {"status": "healthy", "timestamp": datetime.now(UTC).isoformat()}
 
 @app.get("/metrics")
-async def get_metrics(monitoring: MonitoringService = Depends(get_monitoring_service)):
+async def get_metrics(monitoring: MonitoringService = monitoring_dep):
     return monitoring.get_metrics()
 
 @app.post("/metrics/reset")
-async def reset_metrics(monitoring: MonitoringService = Depends(get_monitoring_service)):
+async def reset_metrics(monitoring: MonitoringService = monitoring_dep):
     monitoring.reset_metrics()
     return {"message": "Metrics reset successfully"}
 
 # Auth endpoints
 @app.post("/auth/register", response_model=AuthResponse)
-async def register(request: RegisterRequest, response: Response, auth_service: AuthService = Depends(get_auth_service)):
+async def register(request: RegisterRequest, response: Response, auth_service: AuthService = auth_dep):
     # Check if user exists
     if auth_service.get_user_by_email(request.email):
         raise HTTPException(status_code=400, detail="Email already registered")
@@ -164,7 +182,7 @@ async def register(request: RegisterRequest, response: Response, auth_service: A
     )
 
 @app.post("/auth/login", response_model=AuthResponse)
-async def login(request: LoginRequest, response: Response, auth_service: AuthService = Depends(get_auth_service)):
+async def login(request: LoginRequest, response: Response, auth_service: AuthService = auth_dep):
     user = auth_service.authenticate(request.email, request.password)
     if not user:
         raise HTTPException(status_code=401, detail="Invalid email or password")
@@ -186,7 +204,7 @@ async def login(request: LoginRequest, response: Response, auth_service: AuthSer
     )
 
 @app.post("/auth/demo", response_model=AuthResponse)
-async def demo_login(response: Response, auth_service: AuthService = Depends(get_auth_service)):
+async def demo_login(response: Response, auth_service: AuthService = auth_dep):
     user = auth_service.create_demo_user()
     session_id = auth_service.create_session(user)
     
@@ -205,17 +223,17 @@ async def demo_login(response: Response, auth_service: AuthService = Depends(get
     )
 
 @app.post("/auth/logout")
-async def logout(response: Response, session_id: Optional[str] = Cookie(None, alias="session_id"), auth_service: AuthService = Depends(get_auth_service)):
+async def logout(response: Response, session_id: str | None = Cookie(None, alias="session_id"), auth_service: AuthService = auth_dep):
     if session_id:
         auth_service.delete_session(session_id)
     response.delete_cookie(key="session_id")
     return {"message": "Logged out successfully"}
 
 @app.get("/auth/me", response_model=UserResponse)
-async def get_me(user: User = Depends(get_current_user)):
+async def get_me(user: User = current_user_dep):
     return UserResponse(id=user.id, name=user.name, email=user.email, is_demo=user.is_demo)
 
-@app.get("/inventory", response_model=List[InventoryItem])
+@app.get("/inventory", response_model=list[InventoryItem])
 async def get_inventory_endpoint():
     from app.services.inventory_service import get_inventory
     items = get_inventory()
@@ -233,13 +251,12 @@ async def get_inventory_endpoint():
 @app.post("/chat", response_model=ChatResponse)
 async def chat_endpoint(
     request: ChatRequest, 
-    user: Optional[User] = Depends(get_optional_user)
+    user: User | None = optional_user_dep
 ):
-    session_id = request.session_id
-    if session_id not in session_histories:
-        session_histories[session_id] = []
-    
-    chat_history = session_histories[session_id]
+    # Caller-chosen conversation IDs are namespaced by the authenticated user.
+    # Guest HTTP chat is stateless; a guessed ID never retrieves another history.
+    key = (user.id, request.session_id) if user else None
+    chat_history = session_histories.setdefault(key, []) if key else []
     
     try:
         # Add user context to the message if authenticated
@@ -248,32 +265,35 @@ async def chat_endpoint(
             message = f"[User: {user.name}] {request.message}"
         
         response, intent = await process_user_message(message, chat_history)
-    except Exception as e:
-        logger.error(f"Error processing message: {e}")
+    except Exception:
+        logger.exception("Error processing message")
         raise HTTPException(status_code=500, detail="Failed to process message")
     
     chat_history.append({"role": "user", "content": request.message})
     chat_history.append({"role": "assistant", "content": response})
     
     # Keep only last 10 exchanges (20 messages)
-    if len(chat_history) > 20:
-        session_histories[session_id] = chat_history[-20:]
+    if key and len(chat_history) > 20:
+        session_histories[key] = chat_history[-20:]
     
     return ChatResponse(reply=response, intent=intent)
 
 @app.websocket("/ws/chat")
 async def websocket_endpoint(
     websocket: WebSocket,
-    session_id: Optional[str] = Cookie(None, alias="session_id"),
-    auth_service: AuthService = Depends(get_auth_service)
+    session_id: str | None = Cookie(None, alias="session_id"),
+    auth_service: AuthService = auth_dep
 ):
     # Get user from session if available
     user = None
     if session_id:
         user = auth_service.get_user_from_session(session_id)
-    
+        if not user:
+            await websocket.close(code=1008)
+            return
+
     await websocket.accept()
-    chat_history = []
+    chat_history: list[dict[str, str]] = []
     
     try:
         while True:
@@ -287,14 +307,17 @@ async def websocket_endpoint(
             await websocket.send_json({"type": "status", "message": "Thinking..."})
             
             try:
+                if not isinstance(user_msg, dict) or not isinstance(user_msg.get('content'), str) or not 1 <= len(user_msg['content']) <= 2000:
+                    await websocket.send_json({"type": "error", "message": "Invalid message"})
+                    continue
                 message = user_msg['content']
                 if user:
                     message = f"[User: {user.name}] {message}"
                 
                 response, intent = await process_user_message(message, chat_history)
-            except Exception as e:
-                logger.error(f"WebSocket error: {e}")
-                await websocket.send_json({"type": "error", "message": str(e)})
+            except Exception:
+                logger.exception("WebSocket error")
+                await websocket.send_json({"type": "error", "message": "Unable to process message"})
                 continue
             
             chat_history.append({"role": "user", "content": user_msg['content']})
@@ -311,16 +334,16 @@ async def websocket_endpoint(
             
     except WebSocketDisconnect:
         logger.info("Client disconnected")
-    except Exception as e:
-        logger.error(f"WebSocket error: {e}")
+    except Exception:
+        logger.exception("WebSocket error")
         try:
-            await websocket.send_json({"type": "error", "message": str(e)})
-        except:
-            pass
+            await websocket.send_json({"type": "error", "message": "Unable to process message"})
+        except RuntimeError:
+            logger.warning('WebSocket closed before error response')
         if websocket.client_state.name != "DISCONNECTED":
             await websocket.close()
 
 if __name__ == "__main__":
     import uvicorn
-    port = int(os.environ.get("PORT", 8000))
+    port = int(os.environ.get("PORT", "8000"))
     uvicorn.run(app, host="0.0.0.0", port=port)
